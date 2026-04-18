@@ -85,3 +85,86 @@ Deploy the full Spring microservices ecosystem:
 [![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/template/f6CKpT?referralCode=jesus-unir)
 
 ---
+
+## New Relic Integration (optional)
+
+> ⚠️ **This is entirely optional.** The application runs perfectly without it.
+
+The project includes a **New Relic APM** integration for production performance monitoring. Three pieces in the `pom.xml` work together:
+
+### 1. `newrelic-java` dependency (zip type)
+
+```xml
+<dependency>
+    <groupId>com.newrelic.agent.java</groupId>
+    <artifactId>newrelic-java</artifactId>
+    <version>9.2.0</version>
+    <scope>provided</scope>
+    <type>zip</type>
+</dependency>
+```
+
+Downloads the New Relic agent as a ZIP during dependency resolution. The `provided` scope prevents it from being packaged inside the fat JAR.
+
+### 2. `maven-dependency-plugin` — agent unpack
+
+```xml
+<plugin>
+    <artifactId>maven-dependency-plugin</artifactId>
+    <executions>
+        <execution>
+            <id>unpack-newrelic</id>
+            <phase>package</phase>
+            <goals><goal>unpack-dependencies</goal></goals>
+            <configuration>
+                <includeGroupIds>com.newrelic.agent.java</includeGroupIds>
+                <excludes>**/newrelic.yml</excludes>
+                <outputDirectory>${project.build.directory}</outputDirectory>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+```
+
+Extracts the ZIP into `target/`, creating the `target/newrelic/` folder with `newrelic.jar` and other agent files. **Excludes `newrelic.yml`** so it doesn't overwrite the repository template.
+
+### 3. `maven-resources-plugin` — filtered `newrelic.yml` copy
+
+```xml
+<plugin>
+    <artifactId>maven-resources-plugin</artifactId>
+    <executions>
+        <execution>
+            <id>copy-newrelic-yml</id>
+            <phase>package</phase>
+            <goals><goal>copy-resources</goal></goals>
+            <configuration>
+                <outputDirectory>${project.build.directory}/newrelic</outputDirectory>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources/newrelic</directory>
+                        <filtering>true</filtering>
+                    </resource>
+                </resources>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+```
+
+Copies `src/main/resources/newrelic/newrelic.yml` to `target/newrelic/`, applying **Maven filtering** to replace `${env.NEW_RELIC_LICENSE_KEY}` with the actual environment variable value. This way the license key is **never committed** to the repository.
+
+### Usage
+
+```bash
+# 1. Export your New Relic ingest license key
+export NEW_RELIC_LICENSE_KEY="eu01f......"
+
+# 2. Build (downloads, unpacks the agent and copies the yml with the key)
+mvn clean package
+
+# 3. Start with the New Relic agent
+java -javaagent:target/newrelic/newrelic.jar -jar target/eureka-0.0.1-SNAPSHOT.jar
+```
+
+The ingest license key can be obtained from your New Relic account under **API Keys**.
